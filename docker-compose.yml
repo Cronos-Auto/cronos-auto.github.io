@@ -1,0 +1,16 @@
+# Postgres local para desenvolvimento (alternativa a um branch dev da Neon).
+# docker compose up -d   →   DATABASE_URL=postgresql://cronos:cronos@localhost:5432/cronos
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: cronos
+      POSTGRES_PASSWORD: cronos
+      POSTGRES_DB: cronos
+    ports:
+      - "5432:5432"
+    volumes:
+      - cronos-db:/var/lib/postgresql/data
+
+volumes:
+  cronos-db:

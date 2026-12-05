@@ -6,8 +6,9 @@ Monorepo: pnpm workspaces + Turborepo.
 
 | Camada  | Tecnologia                                              |
 | ------- | -------------------------------------------------------- |
-| API     | Express + Prisma + PostgreSQL (Neon)                      |
-| Web     | Next.js (App Router) + Tailwind CSS v4 + TanStack Query   |
+| API     | NestJS (monólito modular) + Prisma + PostgreSQL (Neon)   |
+| App     | Painel do RH — Next.js (App Router) + Tailwind v4 + TanStack Query |
+| Web     | Landing page — Next.js (export estático, GitHub Pages)   |
 | Mobile  | Expo + React Native (expo-router)                          |
 
 ## Comandos
@@ -18,14 +19,16 @@ esses comandos nomeados. Nunca renomeie ou remova; o que roda por trás pode mud
 | Comando                                          | Finalidade                                                      |
 | ------------------------------------------------- | ----------------------------------------------------------------|
 | `pnpm install`                                    | Instala as dependências de todos os pacotes do monorepo          |
-| `pnpm run dev`                                    | Sobe web (Next.js) + api (Express) em modo dev                   |
+| `pnpm run dev`                                    | Sobe app (painel, porta 4202) + api (NestJS, 4201) em modo dev   |
+| `pnpm run dev:web`                                | Sobe só a landing page (porta 4200)                              |
 | `pnpm run dev:mobile`                             | Sobe o dev server do Expo                                        |
-| `pnpm run build`                                  | Builda todos os pacotes                                          |
-| `pnpm run start`                                  | Sobe (ou reinicia) web + api via pm2 (idempotente)                |
-| `pnpm run stop`                                   | Para web + api                                                    |
+| `pnpm run build`                                  | Builda api, app e web (mobile fica fora)                        |
+| `pnpm run start`                                  | Sobe (ou reinicia) web + app + api via pm2 (idempotente)          |
+| `pnpm run stop`                                   | Para web + app + api                                              |
 | `pnpm run lint`                                   | Convenções + oxlint                                               |
-| `pnpm run typecheck`                              | Checa tipos em todos os pacotes                                   |
-| `pnpm run db:generate` / `db:migrate` / `db:push` | Workflows do Prisma (packages/api)                                 |
+| `pnpm run typecheck`                              | Checa tipos (mobile fica fora)                                    |
+| `pnpm run test`                                   | Testes (Jest, packages/api)                                       |
+| `pnpm run db:generate` / `db:migrate` / `db:push` / `db:seed` | Workflows do Prisma (packages/api)                    |
 
 > **Se o `pnpm run dev` (via Turborepo) falhar no Windows** sem mensagem de erro clara, rode a
 > API e o Web em dois terminais separados como alternativa:
@@ -33,12 +36,15 @@ esses comandos nomeados. Nunca renomeie ou remova; o que roda por trás pode mud
 > # terminal 1
 > cd packages\api && pnpm run dev
 > # terminal 2
-> cd packages\web && pnpm run dev
+> cd packagespp && pnpm run dev
 > ```
 
-Convenções fixas que o contrato depende: o app web escuta em `$PORT` (padrão `4200`) e faz
-proxy de `/api/*` para a API Express, que escuta internamente em `$API_PORT` (padrão `4201`).
-Health check em `/api/health`. Segredos no `.env` da raiz. Nomes dos apps no pm2: `web-app`, `api`.
+Convenções fixas que o contrato depende: a landing escuta em `$PORT` (padrão `4200`), o painel
+em `$APP_PORT` (padrão `4202`); os dois fazem proxy de `/api/*` para a API NestJS, que escuta em
+`$API_PORT` (padrão `4201`). Health check em `/api/health` (e `/api/health/db` para o banco).
+Segredos no `.env` da raiz. Nomes dos apps no pm2: `web-app`, `app`, `api`.
+
+Plano completo: [docs/plano-desenvolvimento.md](docs/plano-desenvolvimento.md).
 
 ## Estrutura do projeto
 
@@ -46,13 +52,24 @@ Health check em `/api/health`. Segredos no `.env` da raiz. Nomes dos apps no pm2
 .env                         Segredos (gitignored)
 pnpm-workspace.yaml           Declaração dos workspaces (packages/*)
 packages/
-  api/                       API Express (servidor HTTP standalone)
+  api/                       API NestJS (monólito modular)
     src/
-      index.ts               App Express + listen — CORS, /api/health, monta as rotas
-      routes/                Rotas por feature, um arquivo por feature
-      db.ts                  Singleton do Prisma Client
+      main.ts                Bootstrap + listen
+      setup.ts               Prefixo /api, Helmet, CORS (usado também nos testes e2e)
+      app.module.ts          Módulo raiz: Config (env validado com zod), Prisma, módulos
+      config/env.ts          Schema das variáveis de ambiente
+      prisma/                PrismaService (global)
+      modules/{nome}/        Um módulo por domínio: {nome}.module.ts + controllers/services
+    test/                    Testes e2e (supertest)
     prisma/
-      schema.prisma          Schema do Prisma (PostgreSQL via Neon)
+      schema.prisma          Modelo de dados (escola, funcionário, competência, folha, usuário, auditoria)
+      migrations/            Migrations versionadas
+      seed.ts                Dados FICTÍCIOS de desenvolvimento
+  app/                       Painel do RH (Next.js, deploy na Vercel)
+    app/                     Rotas: / (visão geral), folhas, funcionarios, relatorios, configuracoes
+    components/              Sidebar, PageHeader e demais componentes
+    lib/api.ts               Client de fetch (chama /api/* same-origin)
+    queries/                 Hooks do TanStack Query, um arquivo por feature
   web/                       App Next.js (App Router)
     next.config.ts           Faz proxy de /api/* para packages/api em dev e produção
     scripts/
@@ -81,14 +98,16 @@ copy .env.template .env
 ```
 *(no PowerShell: `Copy-Item .env.template .env`; no Mac/Linux: `cp .env.template .env`)*
 
-- `PORT` — porta pública do app web Next.js (padrão `4200`)
-- `API_PORT` — porta interna da API Express (padrão `4201`)
+- `PORT` — porta da landing page (padrão `4200`)
+- `APP_PORT` — porta do painel do RH (padrão `4202`)
+- `API_PORT` — porta da API NestJS (padrão `4201`)
+- `APP_ORIGIN` — origem do painel; única aceita pelo CORS da API
 - `API_URL` — usada pelo Next.js pra fazer proxy de `/api/*` até a API (derivada de `API_PORT` por padrão)
 - `DATABASE_URL` — connection string **pooled** do Postgres do Neon (queries em runtime)
 - `DIRECT_URL` — connection string **unpooled** do Neon (migrations do Prisma)
 - `EXPO_PUBLIC_API_URL` — URL base da API pro app mobile
 
-Na API (Express), use `process.env.SUA_VAR`. No app web (Next.js), só variáveis com prefixo
+Na API, declare toda variável nova em `packages/api/src/config/env.ts` e leia via `ConfigService`. No app web (Next.js), só variáveis com prefixo
 `NEXT_PUBLIC_` ficam expostas no navegador.
 
 > A landing page em si (`packages/web`) não usa nada disso — nenhuma seção consulta a API ou
@@ -120,15 +139,19 @@ Isso gera a pasta `packages/web/out/` — pode abrir num servidor estático loca
 
 ## Banco de dados
 
+Em dev, use um branch `dev` da Neon ou o Postgres local do `docker-compose.yml`
+(`docker compose up -d`, depois `DATABASE_URL` e `DIRECT_URL` =
+`postgresql://cronos:cronos@localhost:5432/cronos`).
+
 ```
 cd packages/api
-pnpm run db:push        # Sincroniza o schema com o banco (dev)
+pnpm run db:migrate:dev # Cria/aplica migrations a partir do schema (dev)
+pnpm run db:seed        # Popula com dados fictícios (idempotente)
 pnpm run db:generate    # Gera o Prisma Client
-pnpm run db:migrate     # Roda migrations (produção)
+pnpm run db:migrate     # Aplica migrations (produção)
 ```
 
-Só é necessário depois que houver `model`s definidos em `packages/api/prisma/schema.prisma` —
-hoje ele está vazio (só a configuração de conexão).
+Nunca use dados reais de funcionários fora de produção.
 
 ## Sobre
 

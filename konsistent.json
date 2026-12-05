@@ -3,11 +3,21 @@
   "version": "v1",
   "conventions": [
     {
-      "name": "api-route-files-export-a-router",
-      "paths": "packages/api/src/routes/{feature}.ts",
+      "name": "api-modules-have-a-module-file",
+      "paths": "packages/api/src/modules/{modulo}",
       "must": {
-        "exportConstants": [
-          "${feature.toCamelCase()}Router"
+        "haveType": "directory",
+        "haveFiles": [
+          "${modulo}.module.ts"
+        ]
+      }
+    },
+    {
+      "name": "api-module-files-export-the-module-class",
+      "paths": "packages/api/src/modules/{modulo}/{modulo}.module.ts",
+      "must": {
+        "export": [
+          "${modulo.toPascalCase()}Module"
         ]
       }
     },
@@ -28,7 +38,12 @@
         "packages/api/.env.development",
         "packages/api/.env.production",
         "packages/api/.env.test",
-        "packages/api/.env.*.local"
+        "packages/api/.env.*.local",
+        "packages/app/.env.local",
+        "packages/app/.env.development",
+        "packages/app/.env.production",
+        "packages/app/.env.test",
+        "packages/app/.env.*.local"
       ],
       "mustNot": {
         "haveType": "file"
@@ -61,7 +76,7 @@
       "must": {
         "importFrom": [
           "../lib/__analytics",
-          "../components/ErrorBoundary"
+          "../components/__ErrorBoundary"
         ]
       }
     },
@@ -77,6 +92,25 @@
     {
       "name": "web-query-files-build-on-api-client",
       "paths": "packages/web/queries/{feature}.ts",
+      "must": {
+        "importFrom": [
+          "../lib/api"
+        ]
+      }
+    },
+    {
+      "name": "app-static-assets-must-live-in-packages-app-public",
+      "paths": [
+        "packages/app/app/**/*.{png,jpg,jpeg,gif,webp,avif,svg,ico,mp4,webm,mov,mp3,wav,ogg,woff,woff2,ttf,otf,eot}",
+        "packages/app/components/**/*.{png,jpg,jpeg,gif,webp,avif,svg,ico,mp4,webm,mov,mp3,wav,ogg,woff,woff2,ttf,otf,eot}"
+      ],
+      "mustNot": {
+        "haveType": "file"
+      }
+    },
+    {
+      "name": "app-query-files-build-on-api-client",
+      "paths": "packages/app/queries/{feature}.ts",
       "must": {
         "importFrom": [
           "../lib/api"

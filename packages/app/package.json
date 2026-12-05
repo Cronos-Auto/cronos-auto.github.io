@@ -1,0 +1,30 @@
+{
+  "name": "@template/app",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "dotenv -e ../../.env -- node scripts/run-next.mjs dev",
+    "build": "dotenv -e ../../.env -- next build",
+    "start": "dotenv -e ../../.env -- node scripts/run-next.mjs start",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.100.6",
+    "clsx": "^2.1.1",
+    "lucide-react": "^0.577.0",
+    "next": "^15.5.0",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "tailwind-merge": "^3.5.0",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.2.1",
+    "@types/node": "^25.3.5",
+    "@types/react": "19.1.17",
+    "@types/react-dom": "19.1.11",
+    "dotenv-cli": "^7.4.4",
+    "tailwindcss": "^4.2.1",
+    "typescript": "^5.8.3"
+  }
+}

@@ -8,8 +8,7 @@ const basePath = "";
 
 const apiUrl = process.env.API_URL ?? `http://localhost:${process.env.API_PORT ?? 4201}`;
 
-const nextConfig: NextConfig = {
-  ...(isGithubPages
+const nextConfig: NextConfig = isGithubPages
     ? {
         output: "export",
         // Remova basePath e assetPrefix se forem vazios, ou passe ""
@@ -21,7 +20,6 @@ const nextConfig: NextConfig = {
         async rewrites() {
           return [{ source: "/api/:path*", destination: `${apiUrl}/api/:path*` }];
         },
-      }),
-};
+      };
 
 export default nextConfig;

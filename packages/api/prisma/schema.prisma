@@ -1,7 +1,7 @@
-// Prisma schema — API layer's data models.
-// Provider: PostgreSQL via Neon (serverless Postgres).
-// Workflow: `bun run db:push` (dev) or `db:generate` + `db:migrate` (prod),
-// run from packages/api.
+// Cronos Auto — modelo de dados (ver docs/plano-desenvolvimento.md, seção 3).
+// Postgres (Neon em produção, docker-compose em dev).
+// Dev: `pnpm run db:migrate:dev` + `pnpm run db:seed` (packages/api).
+// Prod: `pnpm run db:migrate`.
 
 generator client {
   provider = "prisma-client-js"
@@ -10,14 +10,191 @@ generator client {
 datasource db {
   provider  = "postgresql"
   url       = env("DATABASE_URL")
-  // Neon: use a pooled connection string for DATABASE_URL (pgbouncer),
-  // and set DIRECT_URL to Neon's unpooled connection string for migrations.
+  // Neon: DATABASE_URL pooled (pgbouncer), DIRECT_URL unpooled for migrations.
   directUrl = env("DIRECT_URL")
 }
 
-// Define your models here, e.g.:
-// model User {
-//   id        String   @id @default(cuid())
-//   email     String   @unique
-//   createdAt DateTime @default(now())
-// }
+enum SituacaoFolha {
+  PENDENTE
+  GERADA
+  COM_INCONSISTENCIA
+  APROVADA
+}
+
+enum PapelUsuario {
+  ADMIN
+  OPERADOR
+  APROVADOR
+}
+
+enum AcaoAuditoria {
+  LOGIN_SUCESSO
+  LOGIN_FALHA
+  LOGOUT
+  REFRESH_REUSADO
+  USUARIO_CRIADO
+  USUARIO_ALTERADO
+  SINCRONIZACAO_FUNCIONARIOS
+  FOLHA_CRIADA
+  FOLHA_TRANSICAO
+  FOLHA_REMOVIDA
+  PDF_EXPORTADO
+}
+
+// Multiescola fica preparado: todo dado de domínio aponta para uma escola.
+model Escola {
+  id        String   @id @default(cuid())
+  codigo    String   @unique
+  nome      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  setores       Setor[]
+  cargos        Cargo[]
+  funcionarios  Funcionario[]
+  competencias  Competencia[]
+  usuarios      UsuarioSistema[]
+}
+
+model Setor {
+  id        String   @id @default(cuid())
+  escolaId  String
+  nome      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  escola       Escola        @relation(fields: [escolaId], references: [id])
+  funcionarios Funcionario[]
+
+  @@unique([escolaId, nome])
+}
+
+model Cargo {
+  id        String   @id @default(cuid())
+  escolaId  String
+  nome      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  escola       Escola        @relation(fields: [escolaId], references: [id])
+  funcionarios Funcionario[]
+
+  @@unique([escolaId, nome])
+}
+
+// Espelho mínimo do cadastro da escola (minimização LGPD): só o que a folha usa.
+model Funcionario {
+  id              String    @id @default(cuid())
+  escolaId        String
+  // Identificador no sistema da escola. Nunca confundir com `id`.
+  matricula       String
+  nome            String
+  setorId         String
+  cargoId         String
+  ativo           Boolean   @default(true)
+  sincronizadoEm  DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  escola Escola         @relation(fields: [escolaId], references: [id])
+  setor  Setor          @relation(fields: [setorId], references: [id])
+  cargo  Cargo          @relation(fields: [cargoId], references: [id])
+  folhas FolhaDePonto[]
+
+  @@unique([escolaId, matricula])
+  @@index([setorId])
+  @@index([cargoId])
+  @@index([escolaId, nome])
+}
+
+// Período bimestral: bimestre 1 = jan–fev, ..., 6 = nov–dez.
+model Competencia {
+  id        String   @id @default(cuid())
+  escolaId  String
+  ano       Int
+  bimestre  Int
+  inicio    DateTime @db.Date
+  fim       DateTime @db.Date
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  escola Escola         @relation(fields: [escolaId], references: [id])
+  folhas FolhaDePonto[]
+
+  @@unique([escolaId, ano, bimestre])
+}
+
+// Registro do processo de uma folha. Não guarda horas: elas são preenchidas à mão no papel.
+model FolhaDePonto {
+  id            String        @id @default(cuid())
+  funcionarioId String
+  competenciaId String
+  situacao      SituacaoFolha @default(PENDENTE)
+  criadoPorId   String
+  aprovadoPorId String?
+  aprovadoEm    DateTime?
+  pdfGeradoEm   DateTime?
+  deletedAt     DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  funcionario Funcionario     @relation(fields: [funcionarioId], references: [id])
+  competencia Competencia     @relation(fields: [competenciaId], references: [id])
+  criadoPor   UsuarioSistema  @relation("FolhaCriadaPor", fields: [criadoPorId], references: [id])
+  aprovadoPor UsuarioSistema? @relation("FolhaAprovadaPor", fields: [aprovadoPorId], references: [id])
+
+  @@unique([funcionarioId, competenciaId])
+  @@index([competenciaId, situacao])
+}
+
+// Quem acessa o sistema. Separado de Funcionario de propósito.
+model UsuarioSistema {
+  id        String       @id @default(cuid())
+  escolaId  String
+  email     String       @unique
+  nome      String
+  senhaHash String
+  papel     PapelUsuario
+  ativo     Boolean      @default(true)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  escola         Escola           @relation(fields: [escolaId], references: [id])
+  folhasCriadas  FolhaDePonto[]   @relation("FolhaCriadaPor")
+  folhasAprovadas FolhaDePonto[]  @relation("FolhaAprovadaPor")
+  refreshTokens  RefreshToken[]
+  logs           LogDeAuditoria[]
+}
+
+// Refresh tokens com rotação: tokens da mesma `familia` são revogados juntos
+// quando um token já usado reaparece.
+model RefreshToken {
+  id         String    @id @default(cuid())
+  usuarioId  String
+  tokenHash  String    @unique
+  familia    String
+  expiraEm   DateTime
+  revogadoEm DateTime?
+  createdAt  DateTime  @default(now())
+
+  usuario UsuarioSistema @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@index([familia])
+}
+
+// Append-only: o código só cria registros.
+model LogDeAuditoria {
+  id         String        @id @default(cuid())
+  usuarioId  String?
+  acao       AcaoAuditoria
+  entidade   String?
+  entidadeId String?
+  metadados  Json?
+  ip         String?
+  criadoEm   DateTime      @default(now())
+
+  usuario UsuarioSistema? @relation(fields: [usuarioId], references: [id])
+
+  @@index([entidade, entidadeId])
+  @@index([criadoEm])
+}
